@@ -9,6 +9,7 @@
   - https://developer.dataiku.com/latest/api-reference/python/scenarios.html
   - https://developer.dataiku.com/latest/api-reference/python/webapps.html
   - https://developer.dataiku.com/latest/api-reference/python/agents.html
+  - https://developer.dataiku.com/latest/api-reference/python/plugins.html#gsc.tab=0
   - https://developer.dataiku.com/latest/api-reference/python/llm-mesh.html
   - https://developer.dataiku.com/latest/getting-started/dataiku-python-apis/index.html
 - Conceptual context used by this repo:
@@ -18,11 +19,11 @@
 ## What to use in this repo
 
 - `DSSClient` is the external Python entry point for DSS access.
-- `DSSProject` is the main project handle for recipes, libraries, webapps, scenarios, agents, tools, and datasets.
+- `DSSProject` is the main project handle for recipes, libraries, webapps, scenarios, agents, tools, plugins, and datasets.
 - Use project libraries for reusable Python code.
 - Prefer documented project/object handles over raw REST calls.
 - Current CLI command coverage:
-  - projects, connections, flow, managed folder, jobs, library, dataset, recipe, scenario, webapp, deployment, dashboard, permissions, agent, tool.
+  - projects, connections, flow, managed folder, jobs, library, dataset, recipe, scenario, webapp, deployment, dashboard, permissions, agent, tool, plugin.
 - Dry-run and diff-first is enforced in all mutating commands that use mutation-capable service methods.
 
 ## Local summary
@@ -59,7 +60,8 @@
   - 3. Webapps (`04-webapps.md`)
   - 4. AI runtime (`05-agents-and-tools.md`)
   - 5. LLM Mesh (`10-llm-mesh.md`)
-  - 6. Orchestration and tests (`09-scenarios.md`, `06-test-strategy.md`)
+  - 6. Plugins (`11-plugins.md`)
+  - 7. Orchestration and tests (`09-scenarios.md`, `06-test-strategy.md`)
 
 ## Repo mapping
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
+from io import StringIO
 from dataclasses import asdict, is_dataclass
 import json
 from pathlib import Path
@@ -28,6 +30,7 @@ from .services import (
     PermissionsService,
     ToolsService,
     WebappsService,
+    PluginsService,
 )
 
 
@@ -888,6 +891,154 @@ def build_parser() -> argparse.ArgumentParser:
     _add_json_input_args(tool_describe, "context", required=False)
     tool_describe.set_defaults(handler=_handle_tool_describe)
 
+    plugin_parser = subparsers.add_parser("plugin", help="DSS plugin operations.")
+    plugin_sub = plugin_parser.add_subparsers(dest="plugin_command")
+    plugin_list = plugin_sub.add_parser("list", help="List installed plugins.")
+    plugin_list.set_defaults(handler=_handle_plugin_list)
+
+    plugin_get = plugin_sub.add_parser("get", help="Get plugin settings payload.")
+    plugin_get.add_argument("--plugin-id", required=True)
+    plugin_get.set_defaults(handler=_handle_plugin_get)
+
+    plugin_delete = plugin_sub.add_parser("delete", help="Delete a plugin.")
+    plugin_delete.add_argument("--plugin-id", required=True)
+    plugin_delete.add_argument("--force", action="store_true")
+    _add_apply_flag(plugin_delete)
+    plugin_delete.set_defaults(handler=_handle_plugin_delete)
+
+    plugin_install_store = plugin_sub.add_parser("install-store", help="Install plugin from Dataiku plugin store.")
+    plugin_install_store.add_argument("--plugin-id", required=True)
+    plugin_install_store.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_install_store)
+    plugin_install_store.set_defaults(handler=_handle_plugin_install_store)
+
+    plugin_install_git = plugin_sub.add_parser("install-git", help="Install plugin from a git repository.")
+    plugin_install_git.add_argument("--repository-url", required=True)
+    plugin_install_git.add_argument("--checkout", default="master")
+    plugin_install_git.add_argument("--subpath")
+    plugin_install_git.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_install_git)
+    plugin_install_git.set_defaults(handler=_handle_plugin_install_git)
+
+    plugin_install_archive = plugin_sub.add_parser(
+        "install-archive",
+        help="Install plugin from a local archive file.",
+    )
+    plugin_install_archive.add_argument("--archive-file", required=True)
+    plugin_install_archive.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_install_archive)
+    plugin_install_archive.set_defaults(handler=_handle_plugin_install_archive)
+
+    plugin_settings = plugin_sub.add_parser("settings", help="Read or patch plugin settings.")
+    plugin_settings_sub = plugin_settings.add_subparsers(dest="plugin_settings_command")
+    plugin_settings_get = plugin_settings_sub.add_parser("get", help="Get plugin settings payload.")
+    plugin_settings_get.add_argument("--plugin-id", required=True)
+    plugin_settings_get.set_defaults(handler=_handle_plugin_settings_get)
+    plugin_settings_patch = plugin_settings_sub.add_parser("patch", help="Patch plugin settings payload.")
+    plugin_settings_patch.add_argument("--plugin-id", required=True)
+    _add_json_input_args(plugin_settings_patch, "patch")
+    _add_apply_flag(plugin_settings_patch)
+    plugin_settings_patch.set_defaults(handler=_handle_plugin_settings_patch)
+
+    plugin_project_settings = plugin_sub.add_parser(
+        "project-settings",
+        help="Read or patch project-level plugin settings.",
+    )
+    plugin_project_settings_sub = plugin_project_settings.add_subparsers(
+        dest="plugin_project_settings_command"
+    )
+    plugin_project_settings_get = plugin_project_settings_sub.add_parser(
+        "get",
+        help="Get project-level settings for a plugin.",
+    )
+    plugin_project_settings_get.add_argument("--plugin-id", required=True)
+    plugin_project_settings_get.add_argument("--project-key")
+    plugin_project_settings_get.set_defaults(handler=_handle_plugin_project_settings_get)
+    plugin_project_settings_patch = plugin_project_settings_sub.add_parser(
+        "patch",
+        help="Patch project-level plugin settings.",
+    )
+    plugin_project_settings_patch.add_argument("--plugin-id", required=True)
+    plugin_project_settings_patch.add_argument("--project-key")
+    _add_json_input_args(plugin_project_settings_patch, "patch")
+    _add_apply_flag(plugin_project_settings_patch)
+    plugin_project_settings_patch.set_defaults(handler=_handle_plugin_project_settings_patch)
+
+    plugin_usages = plugin_sub.add_parser("usages", help="List where the plugin is used.")
+    plugin_usages.add_argument("--plugin-id", required=True)
+    plugin_usages.add_argument("--project", help="Optional project key for project-scoped usage.")
+    plugin_usages.set_defaults(handler=_handle_plugin_usages)
+
+    plugin_files = plugin_sub.add_parser("files", help="Inspect and edit plugin package files.")
+    plugin_files_sub = plugin_files.add_subparsers(dest="plugin_files_command")
+    plugin_files_list = plugin_files_sub.add_parser("list", help="List plugin files.")
+    plugin_files_list.add_argument("--plugin-id", required=True)
+    plugin_files_list.set_defaults(handler=_handle_plugin_files_list)
+    plugin_files_get = plugin_files_sub.add_parser("get", help="Read plugin file content.")
+    plugin_files_get.add_argument("--plugin-id", required=True)
+    plugin_files_get.add_argument("--path", required=True)
+    plugin_files_get.set_defaults(handler=_handle_plugin_files_get)
+    plugin_files_put = plugin_files_sub.add_parser("put", help="Upload plugin file content.")
+    plugin_files_put.add_argument("--plugin-id", required=True)
+    plugin_files_put.add_argument("--path", required=True)
+    _add_content_args(plugin_files_put, content_name="content")
+    _add_apply_flag(plugin_files_put)
+    plugin_files_put.set_defaults(handler=_handle_plugin_files_put)
+    plugin_files_rename = plugin_files_sub.add_parser("rename", help="Rename a plugin file.")
+    plugin_files_rename.add_argument("--plugin-id", required=True)
+    plugin_files_rename.add_argument("--path", required=True)
+    plugin_files_rename.add_argument("--new-name", required=True)
+    _add_apply_flag(plugin_files_rename)
+    plugin_files_rename.set_defaults(handler=_handle_plugin_files_rename)
+    plugin_files_move = plugin_files_sub.add_parser("move", help="Move a plugin file.")
+    plugin_files_move.add_argument("--plugin-id", required=True)
+    plugin_files_move.add_argument("--path", required=True)
+    plugin_files_move.add_argument("--new-path", required=True)
+    _add_apply_flag(plugin_files_move)
+    plugin_files_move.set_defaults(handler=_handle_plugin_files_move)
+
+    plugin_code_env = plugin_sub.add_parser("code-env", help="Plugin code environment lifecycle.")
+    plugin_code_env_sub = plugin_code_env.add_subparsers(dest="plugin_code_env_command")
+    plugin_code_env_set = plugin_code_env_sub.add_parser("set", help="Set default plugin code environment.")
+    plugin_code_env_set.add_argument("--plugin-id", required=True)
+    plugin_code_env_set.add_argument("--code-env", required=True)
+    _add_apply_flag(plugin_code_env_set)
+    plugin_code_env_set.set_defaults(handler=_handle_plugin_set_code_env)
+    plugin_code_env_create = plugin_code_env_sub.add_parser("create", help="Create plugin code environment.")
+    plugin_code_env_create.add_argument("--plugin-id", required=True)
+    plugin_code_env_create.add_argument("--python-interpreter")
+    plugin_code_env_create.add_argument("--conda", action="store_true")
+    plugin_code_env_create.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_code_env_create)
+    plugin_code_env_create.set_defaults(handler=_handle_plugin_create_code_env)
+    plugin_code_env_update = plugin_code_env_sub.add_parser("update", help="Update plugin code environment.")
+    plugin_code_env_update.add_argument("--plugin-id", required=True)
+    plugin_code_env_update.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_code_env_update)
+    plugin_code_env_update.set_defaults(handler=_handle_plugin_update_code_env)
+
+    plugin_update = plugin_sub.add_parser("update", help="Update installed plugin payload.")
+    plugin_update_sub = plugin_update.add_subparsers(dest="plugin_update_command")
+    plugin_update_store = plugin_update_sub.add_parser("store", help="Update plugin from plugin store.")
+    plugin_update_store.add_argument("--plugin-id", required=True)
+    plugin_update_store.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_update_store)
+    plugin_update_store.set_defaults(handler=_handle_plugin_update_from_store)
+    plugin_update_git = plugin_update_sub.add_parser("git", help="Update plugin from git repository.")
+    plugin_update_git.add_argument("--plugin-id", required=True)
+    plugin_update_git.add_argument("--repository-url", required=True)
+    plugin_update_git.add_argument("--checkout", default="master")
+    plugin_update_git.add_argument("--subpath")
+    plugin_update_git.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_update_git)
+    plugin_update_git.set_defaults(handler=_handle_plugin_update_from_git)
+    plugin_update_zip = plugin_update_sub.add_parser("zip", help="Update plugin from archive.")
+    plugin_update_zip.add_argument("--plugin-id", required=True)
+    plugin_update_zip.add_argument("--archive-file", required=True)
+    plugin_update_zip.add_argument("--wait", action="store_true")
+    _add_apply_flag(plugin_update_zip)
+    plugin_update_zip.set_defaults(handler=_handle_plugin_update_from_zip)
+
     return parser
 
 
@@ -1688,6 +1839,179 @@ def _handle_tool_describe(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
+def _handle_plugin_list(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.list()
+
+
+def _handle_plugin_get(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.get(args.plugin_id)
+
+
+def _handle_plugin_delete(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.delete(args.plugin_id, force=args.force, dry_run=not args.apply)
+
+
+def _handle_plugin_install_store(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.install_from_store(
+        plugin_id=args.plugin_id,
+        wait=args.wait,
+        dry_run=not args.apply,
+    )
+
+
+def _handle_plugin_install_git(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.install_from_git(
+        repository_url=args.repository_url,
+        checkout=args.checkout,
+        subpath=args.subpath,
+        wait=args.wait,
+        dry_run=not args.apply,
+    )
+
+
+def _handle_plugin_install_archive(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    with open(args.archive_file, "rb") as stream:
+        return service.install_from_archive(
+            fp=stream,
+            wait=args.wait,
+            dry_run=not args.apply,
+        )
+
+
+def _handle_plugin_settings_get(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.get_settings(args.plugin_id)
+
+
+def _handle_plugin_settings_patch(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    patch_data = _resolve_json_input(args, "patch")
+    return service.patch_settings(args.plugin_id, patch_data, dry_run=not args.apply)
+
+
+def _handle_plugin_project_settings_get(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.get_project_settings(args.plugin_id, project_key=args.project_key)
+
+
+def _handle_plugin_project_settings_patch(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    patch_data = _resolve_json_input(args, "patch")
+    return service.patch_project_settings(
+        args.plugin_id,
+        patch_data,
+        project_key=args.project_key,
+        dry_run=not args.apply,
+    )
+
+
+def _handle_plugin_usages(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.list_usages(args.plugin_id, project_key=args.project)
+
+
+def _handle_plugin_files_list(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.list_files(args.plugin_id)
+
+
+def _handle_plugin_files_get(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.get_file(args.plugin_id, path=args.path)
+
+
+def _handle_plugin_files_put(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    content = _resolve_text_input(args, "content")
+    with ExitStack() as stack:
+        if args.content_file:
+            file_stream = stack.enter_context(open(args.content_file, "r", encoding="utf-8"))
+            return service.put_file(
+                args.plugin_id,
+                path=args.path,
+                fp=file_stream,
+                dry_run=not args.apply,
+            )
+
+        content_stream = StringIO(content)
+        return service.put_file(
+            args.plugin_id,
+            path=args.path,
+            fp=content_stream,
+            dry_run=not args.apply,
+        )
+
+
+def _handle_plugin_files_rename(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.rename_file(args.plugin_id, path=args.path, new_name=args.new_name, dry_run=not args.apply)
+
+
+def _handle_plugin_files_move(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.move_file(
+        args.plugin_id,
+        path=args.path,
+        new_path=args.new_path,
+        dry_run=not args.apply,
+    )
+
+
+def _handle_plugin_set_code_env(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.set_code_env(args.plugin_id, args.code_env, dry_run=not args.apply)
+
+
+def _handle_plugin_create_code_env(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.create_code_env(
+        args.plugin_id,
+        python_interpreter=args.python_interpreter,
+        conda=args.conda,
+        wait=args.wait,
+        dry_run=not args.apply,
+    )
+
+
+def _handle_plugin_update_code_env(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.update_code_env(args.plugin_id, wait=args.wait, dry_run=not args.apply)
+
+
+def _handle_plugin_update_from_store(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.update_from_store(args.plugin_id, wait=args.wait, dry_run=not args.apply)
+
+
+def _handle_plugin_update_from_git(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    return service.update_from_git(
+        args.plugin_id,
+        repository_url=args.repository_url,
+        checkout=args.checkout,
+        subpath=args.subpath,
+        wait=args.wait,
+        dry_run=not args.apply,
+    )
+
+
+def _handle_plugin_update_from_zip(args: argparse.Namespace) -> dict[str, Any]:
+    service = PluginsService(_load_client(args))
+    with open(args.archive_file, "rb") as stream:
+        return service.update_from_zip(
+            args.plugin_id,
+            fp=stream,
+            wait=args.wait,
+            dry_run=not args.apply,
+        )
+
+
 def _load_client(args: argparse.Namespace) -> Any:
     config = load_config(args.config)
     return get_client(config)
@@ -1792,6 +2116,12 @@ def _build_command_path(args: argparse.Namespace) -> str:
         "permissions_command",
         "agent_command",
         "tool_command",
+        "plugin_command",
+        "plugin_settings_command",
+        "plugin_project_settings_command",
+        "plugin_files_command",
+        "plugin_code_env_command",
+        "plugin_update_command",
     ]
     for segment in command_segments:
         value = getattr(args, segment, None)

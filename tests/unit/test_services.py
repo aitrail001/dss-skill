@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 import unittest
@@ -15,6 +16,7 @@ from dku_skill.services.managed_folders import ManagedFoldersService
 from dku_skill.services.projects import ProjectsService
 from dku_skill.services.recipes import RecipesService
 from dku_skill.services.scenarios import ScenariosService, summarize_run
+from dku_skill.services.plugins import PluginsService
 from dku_skill.services.tools import ToolsService
 from dku_skill.services.webapps import WebappsService
 from dku_skill.services.deployments import DeploymentsService
@@ -463,6 +465,131 @@ class FakeFuture:
     def wait_for_result(self) -> dict[str, str]:
         self.wait_for_result_called = True
         return self.result
+
+
+class FakePluginSettings:
+    def __init__(self, raw: dict[str, Any] | None = None) -> None:
+        self.raw = dict(raw or {})
+        self.saved = False
+
+    def get_raw(self) -> dict[str, Any]:
+        return dict(self.raw)
+
+    def set_code_env(self, code_env: str) -> None:
+        self.raw["codeEnv"] = code_env
+
+    def save(self) -> None:
+        self.saved = True
+
+
+class FakePlugin:
+    def __init__(self, plugin_id: str = "plugin_1", *, name: str | None = None) -> None:
+        self.id = plugin_id
+        self.name = name or plugin_id
+        self.settings = FakePluginSettings({"id": plugin_id, "name": self.name})
+        self.project_settings: dict[str, FakePluginSettings] = {}
+        self.files: dict[str, str] = {"/plugin.py": "def run(): pass"}
+        self.list_usages_calls: list[str | None] = []
+        self.delete_called: dict[str, bool] = {"called": False}
+        self.put_file_calls: list[tuple[str, Any]] = []
+        self.rename_file_calls: list[tuple[str, str]] = []
+        self.move_file_calls: list[tuple[str, str]] = []
+
+    def list_usages(self, project_key: str | None = None) -> list[dict[str, str]]:
+        self.list_usages_calls.append(project_key)
+        return [{"project": project_key or "global", "pluginId": self.id}]
+
+    def list_files(self) -> list[str]:
+        return list(self.files.keys())
+
+    def get_file(self, path: str) -> io.StringIO:
+        if path not in self.files:
+            raise FileNotFoundError(path)
+        return io.StringIO(self.files[path])
+
+    def get_settings(self) -> FakePluginSettings:
+        return self.settings
+
+    def get_project_settings(self, project_key: str | None = None) -> FakePluginSettings:
+        key = project_key or "default"
+        if key not in self.project_settings:
+            self.project_settings[key] = FakePluginSettings({"project": key})
+        return self.project_settings[key]
+
+    def delete(self, force: bool = False) -> FakeFuture:
+        self.delete_called = {"called": True, "force": force}
+        return FakeFuture("delete")
+
+    def put_file(self, path: str, fp: Any) -> None:
+        content = fp.read()
+        if not isinstance(content, str):
+            content = content.decode("utf-8")
+        self.put_file_calls.append((path, content))
+        self.files[path] = content
+
+    def rename_file(self, path: str, new_name: str) -> None:
+        self.rename_file_calls.append((path, new_name))
+
+    def move_file(self, path: str, new_path: str) -> None:
+        self.move_file_calls.append((path, new_path))
+
+    def create_code_env(self, python_interpreter: str | None = None, conda: bool = False) -> FakeFuture:
+        return FakeFuture("create_code_env")
+
+    def update_code_env(self) -> FakeFuture:
+        return FakeFuture("update_code_env")
+
+    def update_from_store(self) -> FakeFuture:
+        return FakeFuture("update_from_store")
+
+    def update_from_git(
+        self,
+        repository_url: str,
+        checkout: str,
+        subpath: str | None = None,
+    ) -> FakeFuture:
+        return FakeFuture("update_from_git")
+
+    def update_from_zip(self, fp: Any) -> FakeFuture:
+        _ = fp.read()
+        return FakeFuture("update_from_zip")
+
+
+class FakeDSSClientForPlugins:
+    def __init__(self) -> None:
+        self.plugin = FakePlugin("plugin_1")
+        self.plugins: dict[str, FakePlugin] = {"plugin_1": self.plugin}
+        self.installs: list[str] = []
+        self.archive_installs: list[str] = []
+
+    def list_plugins(self) -> list[Any]:
+        return [self.plugin, {"id": "dict_plugin", "name": "Dict Plugin"}]
+
+    def get_plugin(self, plugin_id: str) -> FakePlugin:
+        return self.plugins[plugin_id]
+
+    def install_plugin_from_store(self, plugin_id: str) -> FakeFuture:
+        self.installs.append(plugin_id)
+        return FakeFuture("install_from_store")
+
+    def install_plugin_from_git(
+        self,
+        repository_url: str,
+        checkout: str = "master",
+        subpath: str | None = None,
+    ) -> FakeFuture:
+        self.installs.append(f"git:{repository_url}:{checkout}:{subpath}")
+        return FakeFuture("install_from_git")
+
+    def start_install_plugin_from_archive(self, fp: Any) -> FakeFuture:
+        _ = fp.read()
+        self.archive_installs.append("started")
+        return FakeFuture("install_from_archive")
+
+    def install_plugin_from_archive(self, fp: Any) -> FakeFuture:
+        _ = fp.read()
+        self.archive_installs.append("direct")
+        return FakeFuture("install_from_archive")
 
 
 class FakeWebappBackendSession:
@@ -2000,6 +2127,178 @@ class ServicesTests(unittest.TestCase):
         result = service.stop("webapp_1", dry_run=True)
         self.assertTrue(result["dry_run"])
         self.assertEqual(project.webapp.stop_calls, 0)
+
+    def test_plugin_list_get_and_installations(self) -> None:
+        client = FakeDSSClientForPlugins()
+        service = PluginsService(client)
+
+        listed = service.list()
+        self.assertEqual(listed["count"], 2)
+        self.assertEqual(listed["plugins"][0]["id"], "plugin_1")
+
+        plugin = service.get("plugin_1")
+        self.assertEqual(plugin["plugin_id"], "plugin_1")
+        self.assertEqual(plugin["settings"]["id"], "plugin_1")
+
+        dry = service.install_from_store(plugin_id="plugin_store", dry_run=True)
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(client.installs, [])
+
+        applied = service.install_from_store(plugin_id="plugin_store", dry_run=False)
+        self.assertTrue(applied["applied"])
+        self.assertEqual(client.installs, ["plugin_store"])
+
+        git = service.install_from_git(
+            repository_url="https://example.com/plugin.git",
+            checkout="main",
+            subpath="plugins/plugin_x",
+            dry_run=False,
+        )
+        self.assertTrue(git["applied"])
+        self.assertIn("git:https://example.com/plugin.git:main:plugins/plugin_x", client.installs)
+
+        with open(__file__, "rb") as stream:
+            archive_apply = service.install_from_archive(fp=stream, dry_run=False)
+        self.assertTrue(archive_apply["applied"])
+        self.assertEqual(client.archive_installs, ["started"])
+
+    def test_plugin_settings_patch_and_project_settings(self) -> None:
+        client = FakeDSSClientForPlugins()
+        service = PluginsService(client)
+        plugin = client.get_plugin("plugin_1")
+
+        settings_dry = service.patch_settings("plugin_1", {"description": "new"}, dry_run=True)
+        self.assertTrue(settings_dry["dry_run"])
+        self.assertFalse(plugin.settings.saved)
+
+        settings_apply = service.patch_settings(
+            "plugin_1",
+            {"description": "new"},
+            dry_run=False,
+        )
+        self.assertTrue(settings_apply["applied"])
+        self.assertTrue(plugin.settings.saved)
+        self.assertEqual(settings_apply["plugin_id"], "plugin_1")
+
+        project_settings_dry = service.patch_project_settings(
+            "plugin_1",
+            {"enabled": True},
+            project_key="DSS_DEV",
+            dry_run=True,
+        )
+        self.assertTrue(project_settings_dry["dry_run"])
+        self.assertEqual(project_settings_dry["project_key"], "DSS_DEV")
+
+        project_settings = service.patch_project_settings(
+            "plugin_1",
+            {"enabled": True},
+            project_key="DSS_DEV",
+            dry_run=False,
+        )
+        self.assertTrue(project_settings["applied"])
+
+    def test_plugin_usages_and_lifecycle_and_files(self) -> None:
+        client = FakeDSSClientForPlugins()
+        service = PluginsService(client)
+        plugin = client.get_plugin("plugin_1")
+
+        usages = service.list_usages("plugin_1", project_key="DSS_DEV")
+        self.assertEqual(usages["project_key"], "DSS_DEV")
+        self.assertEqual(usages["usages"][0]["project"], "DSS_DEV")
+
+        files = service.list_files("plugin_1")
+        self.assertIn("/plugin.py", files["files"])
+
+        file_content = service.get_file("plugin_1", path="/plugin.py")
+        self.assertEqual(file_content["path"], "/plugin.py")
+        self.assertIn("def run()", file_content["content"])
+
+        put_dry = service.put_file("plugin_1", path="/plugin.py", fp=io.StringIO("print('dry-run')"), dry_run=True)
+        self.assertTrue(put_dry["dry_run"])
+        self.assertEqual(plugin.files["/plugin.py"], "def run(): pass")
+
+        put_apply = service.put_file("plugin_1", path="/plugin.py", fp=io.StringIO("print('live')"), dry_run=False)
+        self.assertTrue(put_apply["applied"])
+        self.assertEqual(plugin.files["/plugin.py"], "print('live')")
+
+        rename = service.rename_file("plugin_1", path="/plugin.py", new_name="renamed.py", dry_run=True)
+        self.assertTrue(rename["dry_run"])
+        self.assertEqual(plugin.rename_file_calls, [])
+
+        rename_apply = service.rename_file("plugin_1", path="/plugin.py", new_name="renamed.py", dry_run=False)
+        self.assertTrue(rename_apply["applied"])
+        self.assertEqual(plugin.rename_file_calls, [("/plugin.py", "renamed.py")])
+
+        move = service.move_file("plugin_1", path="/plugin.py", new_path="/moved/plugin.py", dry_run=True)
+        self.assertTrue(move["dry_run"])
+        self.assertEqual(plugin.move_file_calls, [])
+
+        move_apply = service.move_file(
+            "plugin_1",
+            path="/plugin.py",
+            new_path="/moved/plugin.py",
+            dry_run=False,
+        )
+        self.assertTrue(move_apply["applied"])
+        self.assertEqual(plugin.move_file_calls, [("/plugin.py", "/moved/plugin.py")])
+
+        delete = service.delete("plugin_1", dry_run=True)
+        self.assertTrue(delete["dry_run"])
+        self.assertFalse(bool(plugin.delete_called["called"]))
+
+        delete_applied = service.delete("plugin_1", dry_run=False)
+        self.assertTrue(delete_applied["applied"])
+        self.assertTrue(plugin.delete_called["called"])
+
+    def test_plugin_code_env_actions(self) -> None:
+        client = FakeDSSClientForPlugins()
+        service = PluginsService(client)
+        plugin = client.get_plugin("plugin_1")
+
+        set_env_dry = service.set_code_env("plugin_1", "py311", dry_run=True)
+        self.assertTrue(set_env_dry["dry_run"])
+        self.assertNotEqual(plugin.settings.get_raw().get("codeEnv"), "py311")
+
+        set_env = service.set_code_env("plugin_1", "py311", dry_run=False)
+        self.assertTrue(set_env["applied"])
+        self.assertEqual(plugin.settings.get_raw().get("codeEnv"), "py311")
+
+        create_env = service.create_code_env(
+            "plugin_1",
+            python_interpreter="python3.11",
+            conda=True,
+            wait=False,
+            dry_run=True,
+        )
+        self.assertTrue(create_env["dry_run"])
+
+        create_env_apply = service.create_code_env(
+            "plugin_1",
+            python_interpreter="python3.11",
+            conda=True,
+            wait=True,
+            dry_run=False,
+        )
+        self.assertTrue(create_env_apply["applied"])
+        self.assertIsNotNone(create_env_apply["future"])
+
+        update_from_store = service.update_from_store("plugin_1", dry_run=False)
+        self.assertTrue(update_from_store["applied"])
+
+        update_from_git = service.update_from_git(
+            "plugin_1",
+            repository_url="https://example.com/plugin.git",
+            checkout="main",
+            dry_run=False,
+        )
+        self.assertTrue(update_from_git["applied"])
+
+        with open(__file__, "rb") as stream:
+            update_from_zip = service.update_from_zip("plugin_1", fp=stream, dry_run=False)
+        self.assertTrue(update_from_zip["applied"])
+
+        update_env = service.update_code_env("plugin_1", dry_run=False)
+        self.assertTrue(update_env["applied"])
 
     def test_agent_query_uses_system_and_user_messages(self) -> None:
         project = FakeProject()
