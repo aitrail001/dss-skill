@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from dku_skill.cli import build_parser
+from dku_skill.cli import _build_command_path, build_parser
 
 
 class CliParserTests(unittest.TestCase):
@@ -105,6 +105,69 @@ class CliParserTests(unittest.TestCase):
         )
         self.assertEqual(scenario_run_wait.scenario_command, "run-and-wait")
         self.assertFalse(scenario_run_wait.apply)
+
+    def test_plugin_parser_paths_and_apply_flags(self) -> None:
+        parser = build_parser()
+
+        plugin_list = parser.parse_args(["plugin", "list"])
+        self.assertEqual(plugin_list.plugin_command, "list")
+        self.assertEqual(_build_command_path(plugin_list), "plugin list")
+
+        plugin_install = parser.parse_args(
+            ["plugin", "install-store", "--plugin-id", "my-plugin"]
+        )
+        self.assertEqual(plugin_install.plugin_command, "install-store")
+        self.assertFalse(plugin_install.apply)
+
+        plugin_get = parser.parse_args(["plugin", "get", "--plugin-id", "my-plugin"])
+        self.assertEqual(plugin_get.plugin_command, "get")
+
+        plugin_files_put = parser.parse_args(
+            [
+                "plugin",
+                "files",
+                "put",
+                "--plugin-id",
+                "my-plugin",
+                "--path",
+                "/plugin.py",
+                "--content",
+                "print('hello')",
+            ]
+        )
+        self.assertEqual(plugin_files_put.plugin_command, "files")
+        self.assertEqual(plugin_files_put.plugin_files_command, "put")
+        self.assertEqual(plugin_files_put.path, "/plugin.py")
+        self.assertTrue(plugin_files_put.content == "print('hello')")
+
+        plugin_code_env_set = parser.parse_args(
+            [
+                "plugin",
+                "code-env",
+                "set",
+                "--plugin-id",
+                "my-plugin",
+                "--code-env",
+                "python-3.11",
+            ]
+        )
+        self.assertEqual(plugin_code_env_set.plugin_command, "code-env")
+        self.assertEqual(plugin_code_env_set.plugin_code_env_command, "set")
+        self.assertFalse(plugin_code_env_set.apply)
+
+        plugin_update_zip = parser.parse_args(
+            [
+                "plugin",
+                "update",
+                "zip",
+                "--plugin-id",
+                "my-plugin",
+                "--archive-file",
+                "/tmp/plugin.zip",
+            ]
+        )
+        self.assertEqual(plugin_update_zip.plugin_command, "update")
+        self.assertEqual(plugin_update_zip.plugin_update_command, "zip")
 
     def test_deployment_dashboard_permissions_parse(self) -> None:
         parser = build_parser()

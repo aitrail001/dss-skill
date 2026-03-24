@@ -15,6 +15,7 @@ from .dashboards import DashboardsService
 from .permissions import PermissionsService
 from .tools import ToolsService
 from .webapps import WebappsService
+from .plugins import PluginsService
 
 __all__ = [
     "AgentsService",
@@ -32,4 +33,5 @@ __all__ = [
     "PermissionsService",
     "ToolsService",
     "WebappsService",
+    "PluginsService",
 ]
