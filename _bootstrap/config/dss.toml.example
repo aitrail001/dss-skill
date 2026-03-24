@@ -1,0 +1,14 @@
+[dss]
+host = "https://dss.example.com"
+api_key = "env-or-local-only"
+insecure_tls = false
+fallback_to_home_config = true
+# client_certificate = "/absolute/path/to/client-cert.pem"
+# home_config_profile = "default"
+
+[defaults]
+project_key = "DSS_DEV"
+scenario_id = "build_and_smoke"
+webapp_smoke_path = "/health"
+webapp_smoke_timeout_seconds = 30
+

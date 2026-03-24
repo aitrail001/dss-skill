@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dku-skill"
+version = "0.1.0"
+description = "Local Dataiku DSS wrapper and Codex skill support package"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "dataiku-api-client>=14,<15",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9",
+  "ruff>=0.4",
+]
+e2e = [
+  "pytest>=8,<9",
+  "pytest-playwright>=0.5",
+]
+
+[project.scripts]
+dku-skill = "dku_skill.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+

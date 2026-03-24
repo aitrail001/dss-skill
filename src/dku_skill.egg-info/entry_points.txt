@@ -1,0 +1,2 @@
+[console_scripts]
+dku-skill = dku_skill.cli:main

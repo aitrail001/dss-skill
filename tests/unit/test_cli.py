@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import unittest
+
+from dku_skill.cli import build_parser
+
+
+class CliParserTests(unittest.TestCase):
+    def test_projects_subcommands_parse(self) -> None:
+        parser = build_parser()
+        args = parser.parse_args(
+            ["projects", "get", "--project-key", "DSS_DEV"]
+        )
+        self.assertEqual(args.projects_command, "get")
+        self.assertEqual(args.project_key, "DSS_DEV")
+
+        args = parser.parse_args(
+            [
+                "projects",
+                "settings",
+                "patch",
+                "--project-key",
+                "DSS_DEV",
+                "--settings-json",
+                "{\"description\":\"x\"}",
+            ]
+        )
+        self.assertEqual(args.projects_settings_command, "patch")
+        self.assertFalse(args.apply)
+
+        args = parser.parse_args(
+            ["projects", "rename", "--project-key", "DSS_DEV", "--new-name", "New Name"]
+        )
+        self.assertEqual(args.projects_command, "rename")
+
+    def test_agent_create_allows_plugin_agent_type(self) -> None:
+        parser = build_parser()
+        args = parser.parse_args(
+            [
+                "agent",
+                "create",
+                "--project",
+                "DSS_DEV",
+                "--name",
+                "plugin_agent",
+                "--type",
+                "PLUGIN_AGENT",
+                "--plugin-agent-type",
+                "plugin_type",
+            ]
+        )
+        self.assertEqual(args.name, "plugin_agent")
+        self.assertEqual(args.type, "PLUGIN_AGENT")
+        self.assertEqual(args.plugin_agent_type, "plugin_type")
+
+    def test_flow_managed_folder_jobs_and_connections_parse(self) -> None:
+        parser = build_parser()
+
+        flow_args = parser.parse_args(
+            ["flow", "list-dataset-links", "--project", "DSS_DEV", "--dataset", "dataset_1"]
+        )
+        self.assertEqual(flow_args.flow_command, "list-dataset-links")
+        self.assertEqual(flow_args.dataset, "dataset_1")
+
+        folder_args = parser.parse_args(
+            [
+                "managed-folder",
+                "patch",
+                "--project",
+                "DSS_DEV",
+                "--path",
+                "/mf/raw",
+                "--patch-json",
+                '{"description":"ci"}',
+            ]
+        )
+        self.assertEqual(folder_args.managed_folder_command, "patch")
+        self.assertEqual(folder_args.path, "/mf/raw")
+
+        conn_args = parser.parse_args(["connections", "get", "--name", "conn_filesystem"])
+        self.assertEqual(conn_args.connections_command, "get")
+        self.assertEqual(conn_args.name, "conn_filesystem")
+
+        jobs_args = parser.parse_args(["jobs", "run", "--recipe", "recipe_1", "--project", "DSS_DEV"])
+        self.assertEqual(jobs_args.jobs_command, "run")
+        self.assertFalse(jobs_args.apply)
+
+    def test_deployment_dashboard_permissions_parse(self) -> None:
+        parser = build_parser()
+
+        deployment_list = parser.parse_args(["deployment", "list", "--project", "DSS_DEV"])
+        self.assertEqual(deployment_list.deployment_command, "list")
+        self.assertEqual(deployment_list.project, "DSS_DEV")
+
+        deployment_get = parser.parse_args(
+            ["deployment", "get", "--project", "DSS_DEV", "--application", "app_1"]
+        )
+        self.assertEqual(deployment_get.application, "app_1")
+
+        deployment_set = parser.parse_args(
+            [
+                "deployment",
+                "set-status",
+                "--project",
+                "DSS_DEV",
+                "--application",
+                "app_1",
+                "--status",
+                "RUNNING",
+            ]
+        )
+        self.assertEqual(deployment_set.status, "RUNNING")
+        self.assertFalse(deployment_set.apply)
+
+        dashboard_list = parser.parse_args(["dashboard", "list", "--project", "DSS_DEV"])
+        self.assertEqual(dashboard_list.dashboard_command, "list")
+        dashboard_get = parser.parse_args(
+            ["dashboard", "get", "--project", "DSS_DEV", "--dashboard", "dash_1"]
+        )
+        self.assertEqual(dashboard_get.dashboard, "dash_1")
+
+        dashboard_set = parser.parse_args(
+            [
+                "dashboard",
+                "set-tags",
+                "--project",
+                "DSS_DEV",
+                "--dashboard",
+                "dash_1",
+                "--tags-json",
+                '["ops", "ci"]',
+            ]
+        )
+        self.assertEqual(dashboard_set.dashboard, "dash_1")
+        self.assertEqual(parser.parse_args(["permissions", "list", "--project", "DSS_DEV"]).permissions_command, "list")
+
+        permissions_get = parser.parse_args(
+            ["permissions", "get", "--project", "DSS_DEV", "--permission", "perm_1"]
+        )
+        self.assertEqual(permissions_get.permission, "perm_1")
+
+        permissions_patch = parser.parse_args(
+            [
+                "permissions",
+                "patch",
+                "--project",
+                "DSS_DEV",
+                "--permission",
+                "perm_1",
+                "--patch-json",
+                '{"role":"viewer"}',
+            ]
+        )
+        self.assertEqual(permissions_patch.permission, "perm_1")
+        self.assertFalse(permissions_patch.apply)

@@ -1,0 +1,9 @@
+dataiku-api-client<15,>=14
+
+[dev]
+pytest<9,>=8
+ruff>=0.4
+
+[e2e]
+pytest<9,>=8
+pytest-playwright>=0.5
