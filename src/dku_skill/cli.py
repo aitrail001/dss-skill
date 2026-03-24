@@ -11,7 +11,7 @@ from typing import Any
 
 from .client import get_client
 from .config import load_config
-from .errors import ConfigError, DKUSkillError, ValidationError
+from .errors import ConfigError, DKUSkillError, DSSOperationError, ValidationError
 from .services import (
     AgentsService,
     LibrariesService,
@@ -38,15 +38,30 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 1
 
+    command_path = _build_command_path(args)
     try:
         result = args.handler(args)
     except (ConfigError, ValidationError, DKUSkillError, FileNotFoundError) as exc:
-        _print_json({"ok": False, "error": str(exc)})
+        _print_json(
+            {
+                "ok": False,
+                "command": command_path,
+                "error": _render_error(exc, command_path),
+            }
+        )
         return 2
     except Exception as exc:  # pragma: no cover
-        _print_json({"ok": False, "error": str(exc), "type": exc.__class__.__name__})
+        _print_json(
+            {
+                "ok": False,
+                "command": command_path,
+                "error": _render_error(exc, command_path, include_context=True),
+            }
+        )
         return 3
 
+    if isinstance(result, dict) and getattr(args, "mutating", False):
+        result = _enrich_mutation_result(result, args, command_path)
     _print_json({"ok": True, "result": result})
     return 0
 
@@ -421,6 +436,7 @@ def build_parser() -> argparse.ArgumentParser:
     recipe_run.add_argument("--partitions")
     recipe_run.add_argument("--no-fail", action="store_true")
     recipe_run.add_argument("--no-wait", action="store_true")
+    _add_apply_flag(recipe_run)
     recipe_run.set_defaults(handler=_handle_recipe_run)
 
     recipe_delete = recipe_sub.add_parser("delete", help="Delete a recipe.")
@@ -511,12 +527,14 @@ def build_parser() -> argparse.ArgumentParser:
     scenario_run.add_argument("--scenario")
     _add_json_input_args(scenario_run, "params")
     scenario_run.add_argument("--no-fail", action="store_true")
+    _add_apply_flag(scenario_run)
     scenario_run.set_defaults(handler=_handle_scenario_run_and_wait)
 
     scenario_run_nowait = scenario_sub.add_parser("run", help="Run a scenario without waiting.")
     _add_project_arg(scenario_run_nowait)
     scenario_run_nowait.add_argument("--scenario", required=True)
     _add_json_input_args(scenario_run_nowait, "params", required=False)
+    _add_apply_flag(scenario_run_nowait)
     scenario_run_nowait.set_defaults(handler=_handle_scenario_run)
 
     scenario_last_runs = scenario_sub.add_parser("last-runs", help="Get recent scenario runs.")
@@ -1238,6 +1256,7 @@ def _handle_recipe_run(args: argparse.Namespace) -> dict[str, Any]:
         partitions=partitions,
         wait=not args.no_wait,
         no_fail=args.no_fail,
+        dry_run=not args.apply,
     )
 
 
@@ -1305,7 +1324,12 @@ def _handle_scenario_run_and_wait(args: argparse.Namespace) -> dict[str, Any]:
         )
     service = ScenariosService(project)
     params = _resolve_json_input(args, "params")
-    return service.run_and_wait(scenario_id, params=params, no_fail=args.no_fail)
+    return service.run_and_wait(
+        scenario_id,
+        params=params,
+        no_fail=args.no_fail,
+        dry_run=not args.apply,
+    )
 
 
 def _handle_scenario_list(args: argparse.Namespace) -> dict[str, Any]:
@@ -1331,7 +1355,7 @@ def _handle_scenario_settings(args: argparse.Namespace) -> dict[str, Any]:
 def _handle_scenario_run(args: argparse.Namespace) -> dict[str, Any]:
     service = ScenariosService(_load_project(args))
     params = _resolve_json_input(args, "params", required=False)
-    return service.run(args.scenario, params=params)
+    return service.run(args.scenario, params=params, dry_run=not args.apply)
 
 
 def _handle_scenario_last_runs(args: argparse.Namespace) -> dict[str, Any]:
@@ -1686,6 +1710,7 @@ def _add_apply_flag(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Apply the remote mutation. Without this flag the command is dry-run only.",
     )
+    parser.set_defaults(mutating=True, requires_apply=False)
 
 
 def _add_content_args(parser: argparse.ArgumentParser, content_name: str = "content") -> None:
@@ -1744,6 +1769,217 @@ def _resolve_json_input(
     if not allow_any and not isinstance(value, (dict, list)):
         raise ValidationError(f"{name} input must decode to a JSON object.")
     return value
+
+
+def _build_command_path(args: argparse.Namespace) -> str:
+    """Build a human-readable command path for reporting."""
+    parts = []
+    if getattr(args, "command", None):
+        parts.append(str(args.command))
+    command_segments = [
+        "projects_command",
+        "flow_command",
+        "managed_folder_command",
+        "connections_command",
+        "jobs_command",
+        "library_command",
+        "dataset_command",
+        "recipe_command",
+        "scenario_command",
+        "webapp_command",
+        "deployment_command",
+        "dashboard_command",
+        "permissions_command",
+        "agent_command",
+        "tool_command",
+    ]
+    for segment in command_segments:
+        value = getattr(args, segment, None)
+        if value:
+            parts.append(str(value))
+    return " ".join(parts)
+
+
+def _render_error(
+    exc: BaseException,
+    command: str | None = None,
+    *,
+    include_context: bool = False,
+) -> dict[str, Any]:
+    """Return a structured error payload with clearer operator guidance."""
+    command_name = command or "unknown"
+    payload: dict[str, Any] = {
+        "command": command_name,
+        "type": exc.__class__.__name__,
+        "message": str(exc),
+        "severity": "error",
+        "resolution": None,
+        "hint": None,
+        "actions": [],
+    }
+    if isinstance(exc, ConfigError):
+        payload["hint"] = (
+            "Check config path and required values in config/dss.toml; copy from "
+            "config/dss.toml.example and set host/api_key/project_key."
+        )
+        payload["resolution"] = "resolve_dss_target"
+        payload["actions"] = [
+            "Verify the path passed to --config.",
+            "Validate required env overrides when not using the config file.",
+            "Retry with `dku-skill ping`.",
+        ]
+    elif isinstance(exc, ValidationError):
+        payload["hint"] = (
+            "Input validation failed before any DSS mutation. Check required flags, "
+            "project scope, and object identifiers."
+        )
+        payload["resolution"] = "validate_inputs"
+        payload["actions"] = [
+            "Re-run the command with --help.",
+            "Use the matching read command first to confirm current object names.",
+        ]
+    elif isinstance(exc, DSSOperationError):
+        payload["hint"] = (
+            "The DSS API call path is not supported by this client or instance for that asset."
+        )
+        payload["resolution"] = "verify_api_capability"
+        payload["actions"] = [
+            "Confirm the object type and Dataiku version support.",
+            "Re-run with --dry-run and a read/get command for comparison.",
+        ]
+    elif isinstance(exc, FileNotFoundError):
+        payload["hint"] = "Verify the referenced file path is correct and readable."
+        payload["resolution"] = "fix_file_inputs"
+        payload["actions"] = [
+            "Check --*-file path values and working directory.",
+            "Retry with a fully qualified file path.",
+        ]
+    elif isinstance(exc, json.JSONDecodeError):
+        payload["hint"] = "JSON payload could not be decoded. Check punctuation, quoting, and structure."
+        payload["resolution"] = "fix_json_payload"
+        payload["actions"] = [
+            "Validate JSON with a formatter before re-running.",
+            "Use --*-json for short payloads and --*-file for larger payloads.",
+        ]
+    elif isinstance(exc, ValueError):
+        payload["hint"] = "Check command flags and parameter format in the CLI docs."
+        payload["resolution"] = "fix_command_input"
+        payload["actions"] = [
+            "Run in dry-run mode first.",
+            "Retry with explicit enum values and valid IDs.",
+        ]
+    elif include_context:
+        payload["severity"] = "warning"
+        payload["hint"] = "Unexpected runtime error. Re-run with context and inspect logs."
+        payload["resolution"] = "rerun_with_context"
+        payload["actions"] = [
+            "Retry with explicit --project and the smallest non-mutating command first.",
+            "Verify auth/host connectivity and DSS API limits.",
+            "Capture client exception details for the failing endpoint.",
+        ]
+    return payload
+
+
+def _enrich_mutation_result(
+    result: dict[str, Any],
+    args: argparse.Namespace,
+    command_path: str,
+) -> dict[str, Any]:
+    """Attach stable CLI metadata and rollback guidance for mutating commands."""
+    dry_run_mode = not getattr(args, "apply", False)
+    applied = bool(result.get("applied", False))
+    changed = bool(result.get("changed", False))
+    if "changed" not in result:
+        if dry_run_mode:
+            changed = isinstance(result.get("diff"), str) and bool(result.get("diff").strip())
+        else:
+            changed = applied or True
+    result["operation_mode"] = "apply" if not dry_run_mode else "dry-run"
+    result["dry_run"] = bool(dry_run_mode or result.get("dry_run", False))
+    result["command"] = command_path
+    result["mutating"] = True
+    result["changed"] = bool(changed)
+    if dry_run_mode:
+        result.setdefault(
+            "next_step",
+            "Dry-run preview only. Re-run with --apply to execute mutation.",
+        )
+        if result.get("diff") and not isinstance(result["diff"], str):
+            result["diff"] = str(result["diff"])
+        if changed:
+            result["rollback"] = {
+                "status": "not_executed",
+                "message": (
+                    "No remote change applied. Capture pre-change state with the "
+                    "matching read/get command, then re-apply."
+                ),
+            }
+        else:
+            result["rollback"] = {
+                "status": "noop",
+                "message": "No diff detected; no remote changes were applied.",
+            }
+        return result
+
+    if changed:
+        result.setdefault(
+            "rollback",
+            _default_rollback_guidance(args, result, changed=True),
+        )
+        result.setdefault(
+            "next_step",
+            "Run the appropriate verification command and capture run artifacts.",
+        )
+    else:
+        result["rollback"] = {
+            "status": "noop",
+            "message": "No diff detected; no remote changes were applied.",
+        }
+        result["next_step"] = "No-op. Confirm inputs and retry from a read/get-backed payload."
+    return result
+
+
+def _default_rollback_guidance(
+    args: argparse.Namespace,
+    result: dict[str, Any],
+    *,
+    changed: bool,
+) -> dict[str, Any]:
+    resource = _infer_resource_label(args, result)
+    return {
+        "status": "recommended",
+        "resource": resource,
+        "message": (
+            "Capture before-state via the matching read/get command first, then re-apply "
+            "an inverse patch/ payload. Keep pre-change payload in git or a local backup."
+        ),
+    }
+
+
+def _infer_resource_label(args: argparse.Namespace, result: dict[str, Any]) -> str:
+    """Extract a concise label for mutation target object."""
+    if getattr(args, "project", None):
+        project = f"project={args.project}"
+    else:
+        project = f"project={result.get('project_key')}" if result.get("project_key") else None
+    for key in (
+        "webapp",
+        "scenario",
+        "recipe",
+        "agent",
+        "tool",
+        "dataset",
+        "path",
+        "folder_path",
+        "project_key",
+        "name",
+    ):
+        value = getattr(args, key, None)
+        if value:
+            return f"{key}={value}"
+    if project:
+        return project
+    return "unknown"
 
 
 def _print_json(payload: dict[str, Any]) -> None:

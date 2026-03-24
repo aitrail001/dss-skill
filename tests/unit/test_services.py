@@ -1722,10 +1722,14 @@ class ServicesTests(unittest.TestCase):
         settings = service.settings("scenario_1")
         self.assertEqual(settings["scenario_id"], "scenario_1")
 
-        run = service.run("scenario_1")
+        run = service.run("scenario_1", dry_run=False)
+        self.assertTrue(run["applied"])
         self.assertEqual(run["run"]["runId"], "run_now")
+        self.assertTrue(run["changed"])
 
-        run_and_wait = service.run_and_wait("scenario_1")
+        run_and_wait = service.run_and_wait("scenario_1", dry_run=False)
+        self.assertTrue(run_and_wait["applied"])
+        self.assertTrue(run_and_wait["changed"])
         self.assertEqual(run_and_wait["run_id"], "run_wait")
 
         last_runs = service.last_runs("scenario_1", limit=1)
@@ -1772,7 +1776,7 @@ class ServicesTests(unittest.TestCase):
         scenario.run_and_wait = lambda params=None, no_fail=False: Run()  # type: ignore[method-assign]
 
         service = ScenariosService(project)
-        summary = service.run_and_wait("scenario_1")
+        summary = service.run_and_wait("scenario_1", dry_run=False)
         self.assertEqual(summary["scenario_id"], "scenario_failed")
         self.assertEqual(summary["run_id"], "run_failed")
         self.assertEqual(summary["outcome"], "FAILED")
@@ -1789,10 +1793,12 @@ class ServicesTests(unittest.TestCase):
             partitions=["p1", "p2"],
             wait=False,
             no_fail=True,
+            dry_run=False,
         )
         self.assertEqual(result["job_type"], "FULL_RECURSIVE_BUILD")
         self.assertEqual(result["partitions"], ["p1", "p2"])
         self.assertEqual(result["job_status"]["job_type"], "FULL_RECURSIVE_BUILD")
+        self.assertTrue(result["applied"])
 
     def test_agent_create_for_tools_using_requires_plugin_agent_type(self) -> None:
         project = FakeProject()

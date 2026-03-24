@@ -237,6 +237,7 @@ class AgentsService:
             "agent_type": agent_type,
             "plugin_agent_type": plugin_agent_type,
             "dry_run": dry_run,
+            "changed": True,
         }
         if agent_type not in self.VALID_AGENT_TYPES:
             raise ValidationError(
@@ -369,8 +370,9 @@ class AgentsService:
                 "project_key": self.project.project_key,
                 "agent_id": agent_id,
                 "version_id": version_id,
+                "changed": True,
                 "dry_run": True,
-                "would_run": True,
+                "next_step": "Re-run with --apply to wake this agent.",
             }
         if version_id is None:
             result = agent.wake_up()
@@ -381,6 +383,7 @@ class AgentsService:
             "agent_id": agent_id,
             "version_id": version_id,
             "dry_run": False,
+            "changed": True,
             "applied": True,
             "result": result,
         }
@@ -404,8 +407,9 @@ class AgentsService:
                 "agent_id": agent_id,
                 "version_id": version_id,
                 "force": force,
+                "changed": True,
                 "dry_run": True,
-                "would_run": True,
+                "next_step": "Re-run with --apply to shut down this agent.",
             }
         if version_id is None:
             result = agent.shutdown(force=force)
@@ -417,6 +421,7 @@ class AgentsService:
             "version_id": version_id,
             "force": force,
             "dry_run": False,
+            "changed": True,
             "applied": True,
             "result": result,
         }
@@ -431,13 +436,15 @@ class AgentsService:
             return {
                 "project_key": self.project.project_key,
                 "agent_id": agent_id,
+                "changed": True,
                 "dry_run": True,
-                "would_remove": True,
+                "next_step": "Re-run with --apply to remove this agent.",
             }
         agent.delete()
         return {
             "project_key": self.project.project_key,
             "agent_id": agent_id,
+            "changed": True,
             "dry_run": False,
             "applied": True,
         }

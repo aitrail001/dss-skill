@@ -53,8 +53,21 @@ class JobsService:
         if not recipe_name:
             raise ValidationError("recipe_name is required.")
         if dry_run:
-            return {"project_key": self.project.project_key, "recipe_name": recipe_name, "dry_run": True}
+            return {
+                "project_key": self.project.project_key,
+                "recipe_name": recipe_name,
+                "changed": True,
+                "dry_run": True,
+                "next_step": "Re-run with --apply to execute recipe run.",
+            }
         if not hasattr(self.project, "run_recipe"):
             raise ValidationError("Connected project does not expose run_recipe().")
         result = self.project.run_recipe(recipe_name)
-        return {"project_key": self.project.project_key, "recipe_name": recipe_name, "dry_run": False, "run": result}
+        return {
+            "project_key": self.project.project_key,
+            "recipe_name": recipe_name,
+            "changed": True,
+            "applied": True,
+            "dry_run": False,
+            "run": result,
+        }

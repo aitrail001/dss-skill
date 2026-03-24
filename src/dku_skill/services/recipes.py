@@ -747,18 +747,32 @@ class RecipesService:
         partitions: list[str] | None = None,
         wait: bool = True,
         no_fail: bool = False,
+        dry_run: bool = True,
     ) -> dict[str, Any]:
         recipe = self.project.get_recipe(recipe_name)
+        preview = {
+            "project_key": self.project.project_key,
+            "recipe_name": recipe_name,
+            "changed": True,
+            "dry_run": dry_run,
+            "job_type": job_type,
+            "partitions": partitions,
+            "wait": wait,
+            "no_fail": no_fail,
+        }
+        if dry_run:
+            preview["next_step"] = "Re-run with --apply to trigger run."
+            return preview
+
         job = recipe.run(job_type=job_type, partitions=partitions, wait=wait, no_fail=no_fail)
         job_status = job.get_status() if hasattr(job, "get_status") else None
         return {
-            "project_key": self.project.project_key,
-            "recipe_name": recipe_name,
+            **preview,
+            "applied": True,
+            "dry_run": False,
             "job_id": getattr(job, "id", None),
             "status": job_status,
             "job_status": job_status,
-            "job_type": job_type,
-            "partitions": partitions,
         }
 
     def _get_status(self, recipe_name: str) -> Any:

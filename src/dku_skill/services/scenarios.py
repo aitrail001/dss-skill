@@ -67,15 +67,29 @@ class ScenariosService:
         scenario_id: str,
         *,
         params: dict[str, Any] | None = None,
+        dry_run: bool = True,
     ) -> dict[str, Any]:
         scenario = self.project.get_scenario(scenario_id)
         if not hasattr(scenario, "run"):
             raise ValidationError(f"Scenario '{scenario_id}' does not expose run().")
+        preview = {
+            "project_key": self.project.project_key,
+            "scenario_id": scenario_id,
+            "run_id": None,
+            "changed": True,
+            "dry_run": dry_run,
+            "params": params,
+        }
+        if dry_run:
+            preview["next_step"] = "Re-run with --apply to execute the scenario."
+            return preview
+
         run = scenario.run(params=params or {})
         info = run.get_info() if hasattr(run, "get_info") else {"scenario": scenario_id}
         return {
-            "project_key": self.project.project_key,
-            "scenario_id": scenario_id,
+            **preview,
+            "applied": True,
+            "dry_run": False,
             "run_id": info.get("runId"),
             "run": info,
         }
@@ -86,12 +100,28 @@ class ScenariosService:
         *,
         params: dict[str, Any] | None = None,
         no_fail: bool = False,
+        dry_run: bool = True,
     ) -> dict[str, Any]:
         scenario = self.project.get_scenario(scenario_id)
         if not hasattr(scenario, "run_and_wait"):
             raise ValidationError(f"Scenario '{scenario_id}' does not expose run_and_wait().")
+        if dry_run:
+            return {
+                "project_key": self.project.project_key,
+                "scenario_id": scenario_id,
+                "run_id": None,
+                "changed": True,
+                "dry_run": True,
+                "next_step": "Re-run with --apply to execute the scenario and wait.",
+            }
         run = scenario.run_and_wait(params=params or {}, no_fail=no_fail)
-        return summarize_run(run)
+        summary = summarize_run(run)
+        summary.setdefault("project_key", self.project.project_key)
+        summary.setdefault("scenario_id", scenario_id)
+        summary["changed"] = True
+        summary["dry_run"] = False
+        summary["applied"] = True
+        return summary
 
     def last_runs(
         self,
@@ -177,6 +207,7 @@ class ScenariosService:
             "scenario_name": scenario_name,
             "type": scenario_type,
             "dry_run": dry_run,
+            "changed": True,
         }
         if dry_run:
             return result

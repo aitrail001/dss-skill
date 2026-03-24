@@ -85,6 +85,27 @@ class CliParserTests(unittest.TestCase):
         self.assertEqual(jobs_args.jobs_command, "run")
         self.assertFalse(jobs_args.apply)
 
+    def test_run_commands_include_apply_flag(self) -> None:
+        parser = build_parser()
+
+        recipe_run = parser.parse_args(
+            ["recipe", "run", "--project", "DSS_DEV", "--recipe", "recipe_1", "--no-wait"]
+        )
+        self.assertEqual(recipe_run.recipe_command, "run")
+        self.assertFalse(recipe_run.apply)
+
+        scenario_run = parser.parse_args(
+            ["scenario", "run", "--project", "DSS_DEV", "--scenario", "scenario_1"]
+        )
+        self.assertEqual(scenario_run.scenario_command, "run")
+        self.assertFalse(scenario_run.apply)
+
+        scenario_run_wait = parser.parse_args(
+            ["scenario", "run-and-wait", "--project", "DSS_DEV", "--scenario", "scenario_1"]
+        )
+        self.assertEqual(scenario_run_wait.scenario_command, "run-and-wait")
+        self.assertFalse(scenario_run_wait.apply)
+
     def test_deployment_dashboard_permissions_parse(self) -> None:
         parser = build_parser()
 

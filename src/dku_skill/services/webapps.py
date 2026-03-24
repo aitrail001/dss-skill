@@ -86,6 +86,7 @@ class WebappsService:
                 "type": webapp_type,
                 "dry_run": dry_run,
                 "supports_create": False,
+                "changed": False,
                 "error": (
                     "Webapp creation is not exposed via DSS API in the current build; use DSS UI or "
                     "project templates, then manage the app via this skill."
@@ -106,6 +107,7 @@ class WebappsService:
             "dry_run": dry_run,
             "supports_create": True,
             "payload": payload,
+            "changed": True,
         }
         if dry_run:
             return result
@@ -157,6 +159,7 @@ class WebappsService:
             return {
                 "project_key": self.project.project_key,
                 "webapp_id": webapp_id,
+                "changed": True,
                 "dry_run": True,
             }
         future = webapp.start_or_restart_backend()
@@ -164,6 +167,7 @@ class WebappsService:
         return {
             "project_key": self.project.project_key,
             "webapp_id": webapp_id,
+            "changed": True,
             "applied": True,
             "waited": wait,
             "result": result,
@@ -175,6 +179,7 @@ class WebappsService:
             return {
                 "project_key": self.project.project_key,
                 "webapp_id": webapp_id,
+                "changed": True,
                 "dry_run": True,
             }
         future = webapp.stop_backend()
@@ -182,6 +187,7 @@ class WebappsService:
         return {
             "project_key": self.project.project_key,
             "webapp_id": webapp_id,
+            "changed": True,
             "applied": True,
             "waited": wait,
             "result": result,

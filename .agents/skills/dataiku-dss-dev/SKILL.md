@@ -27,6 +27,7 @@ Use this skill when the task touches Dataiku DSS assets such as project librarie
 - For scenario runs, avoid implicit targets: require `--scenario` or `defaults.scenario_id`.
 - For dataset changes, treat dependency impact (upstream/downstream) as a first-class risk.
 - Prefer API-first verification. Browser E2E is optional scaffolding, not the default first check.
+- Every mutating command should return `changed`, `operation_mode`, and a `rollback` suggestion in JSON output.
 
 ## Mandatory Workflow
 
@@ -43,6 +44,7 @@ Use this skill when the task touches Dataiku DSS assets such as project librarie
    - scenarios: `dku-skill scenario run-and-wait --project ... --scenario ...` and inspect `project_key`, `scenario_id`, `run_id`, `outcome`
    - agents: API smoke query
    - tools: direct tool run
+   - llm mesh: run a safe `agent query` smoke before any setting mutation
    - agents lifecycle: status only in default mode; require explicit lifecycle flags for wake/shutdown/delete
 6. Report:
    - changed DSS assets
@@ -59,6 +61,13 @@ Use this skill when the task touches Dataiku DSS assets such as project librarie
    - fetch from Dataiku docs only when version/contract drift appears or tests indicate API behavior changes;
    - when refreshed, update affected reference files and bump `Last verified`.
 
+### GenAI and LLM Mesh Notes
+
+- Use `agent query` for primary smoke coverage because it executes the real model pipeline in a low-risk path.
+- Prefer raw-settings patch flow (`get` -> diff -> `patch` -> `save`) for both agent and tool configuration.
+- Use `tool run` for direct tool behavior checks before wiring complex tool chains.
+- Defer adding direct `DSSLLM*` service commands until `dku-skill` service coverage is explicit.
+
 ### Tile Rollout Order (Context-Safe Mode)
 
 When using docs directly, work in this fixed sequence:
@@ -67,7 +76,8 @@ When using docs directly, work in this fixed sequence:
 2. `03-recipes.md` + `08-datasets.md`
 3. `04-webapps.md`
 4. `05-agents-and-tools.md`
-5. `09-scenarios.md` + `06-test-strategy.md`
+5. `10-llm-mesh.md`
+6. `09-scenarios.md` + `06-test-strategy.md`
 
 ## Commands
 
@@ -94,11 +104,9 @@ PYTHONPATH=src python -m dku_skill.cli scenario run-and-wait --project DSS_DEV -
 
 The final response must include:
 
-- DSS target used
-- DSS objects inspected
-- DSS objects changed
-- whether writes were dry-run or applied
-- local tests run
-- DSS/API checks run
-- failure summary, if any
-- rollback guidance
+- DSS target used and project scope.
+- assets inspected for read/write safety.
+- assets changed with operation mode (`dry-run`/`applied`) and diff summary.
+- local tests + DSS/API checks run.
+- failures, if any.
+- rollback guidance and next safe action if writes were applied.

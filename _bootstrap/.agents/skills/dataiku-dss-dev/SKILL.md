@@ -21,9 +21,13 @@ Use this skill when the task touches Dataiku DSS assets such as project librarie
 - For mutating actions, inspect the current DSS object first, compute a diff, and default to dry-run.
 - For webapps, v1 edits existing webapps only.
 - For agents and tools, read raw settings, patch them, then save.
+- Prefer local reference summaries in `.agents/skills/dataiku-dss-dev/references/` as the primary source; use internet only on planned refresh.
+- Offline reference workflow and refresh triggers are defined in `docs/reference-refresh.md`.
+- For agent lifecycle operations (`wake-up`, `shutdown`, `delete`), run status/read-only checks first and default to dry-run.
 - For scenario runs, avoid implicit targets: require `--scenario` or `defaults.scenario_id`.
 - For dataset changes, treat dependency impact (upstream/downstream) as a first-class risk.
 - Prefer API-first verification. Browser E2E is optional scaffolding, not the default first check.
+- Every mutating command should return `changed`, `operation_mode`, and a `rollback` suggestion in JSON output.
 
 ## Mandatory Workflow
 
@@ -33,23 +37,47 @@ Use this skill when the task touches Dataiku DSS assets such as project librarie
 4. Run local tests before remote writes when possible.
 5. After writes, run the relevant DSS/API checks:
    - recipes: recipe run and/or scenario run
-   - datasets: validate changed dataset outputs through recipe/scenario run checks before broader publish
+   - datasets: validate changed dataset outputs through recipe/scenario checks before broader publish
    - webapps: backend restart plus smoke path; prefer headless API checks first:
      - `dku-skill webapp request --webapp <id> --method POST --path /query --payload '{"message":"..."}'`
      - `dku-skill webapp smoke --webapp <id> --path /query`
    - scenarios: `dku-skill scenario run-and-wait --project ... --scenario ...` and inspect `project_key`, `scenario_id`, `run_id`, `outcome`
    - agents: API smoke query
    - tools: direct tool run
+   - llm mesh: run a safe `agent query` smoke before any setting mutation
+   - agents lifecycle: status only in default mode; require explicit lifecycle flags for wake/shutdown/delete
 6. Report:
    - changed DSS assets
    - local tests run
    - remote DSS/API checks run
    - failures or unresolved risks
    - rollback guidance
-7. Reaffirm project scope and dependency impact before every write:
-   - mutating commands must include explicit `--project`.
-   - inspect flow impact (inputs/outputs) before recipe, dataset, webapp, agent, or tool mutations.
-   - use read-before-write and dry-run by default.
+7. Reconfirm object scope before every write:
+   - project-scoped operations must be explicit and intentional.
+   - treat `--project` as mandatory for project-bound mutating commands.
+   - if a command could impact dependency chains, include a quick state read and diff first.
+8. Refresh policy:
+   - use local references for routine work;
+   - fetch from Dataiku docs only when version/contract drift appears or tests indicate API behavior changes;
+   - when refreshed, update affected reference files and bump `Last verified`.
+
+### GenAI and LLM Mesh Notes
+
+- Use `agent query` for primary smoke coverage because it executes the real model pipeline in a low-risk path.
+- Prefer raw-settings patch flow (`get` -> diff -> `patch` -> `save`) for both agent and tool configuration.
+- Use `tool run` for direct tool behavior checks before wiring complex tool chains.
+- Defer adding direct `DSSLLM*` service commands until `dku-skill` service coverage is explicit.
+
+### Tile Rollout Order (Context-Safe Mode)
+
+When using docs directly, work in this fixed sequence:
+
+1. `07-concepts.md` + `01-dss-client.md`
+2. `03-recipes.md` + `08-datasets.md`
+3. `04-webapps.md`
+4. `05-agents-and-tools.md`
+5. `10-llm-mesh.md`
+6. `09-scenarios.md` + `06-test-strategy.md`
 
 ## Commands
 
@@ -76,11 +104,9 @@ PYTHONPATH=src python -m dku_skill.cli scenario run-and-wait --project DSS_DEV -
 
 The final response must include:
 
-- DSS target used
-- DSS objects inspected
-- DSS objects changed
-- whether writes were dry-run or applied
-- local tests run
-- DSS/API checks run
-- failure summary, if any
-- rollback guidance
+- DSS target used and project scope.
+- assets inspected for read/write safety.
+- assets changed with operation mode (`dry-run`/`applied`) and diff summary.
+- local tests + DSS/API checks run.
+- failures, if any.
+- rollback guidance and next safe action if writes were applied.

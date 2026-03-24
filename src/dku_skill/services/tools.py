@@ -56,6 +56,7 @@ class ToolsService:
             "tool_id": tool_id,
             "knowledge_bank": knowledge_bank,
             "dry_run": dry_run,
+            "changed": True,
         }
         if dry_run:
             return result
@@ -136,6 +137,7 @@ class ToolsService:
             return {
                 "project_key": self.project.project_key,
                 "tool_id": tool_id,
+                "changed": True,
                 "dry_run": True,
                 "would_remove": True,
             }
@@ -143,6 +145,7 @@ class ToolsService:
         return {
             "project_key": self.project.project_key,
             "tool_id": tool_id,
+            "changed": True,
             "dry_run": False,
             "applied": True,
         }

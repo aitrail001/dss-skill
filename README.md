@@ -66,3 +66,67 @@ PYTHONPATH=src .venv/bin/pytest -m "integration and e2e" tests/integration
 ```
 
 Integration and e2e commands are intended for dedicated non-production test projects.
+
+## New environment install and setup
+
+1. Clone the repo and enter it:
+
+```bash
+git clone git@github.com-aitrail001/dss-skill.git
+cd dss-skill
+```
+
+2. Use Python 3.13 and create a virtualenv:
+
+```bash
+python3.13 -m venv .venv
+source .venv/bin/activate
+```
+
+3. Install the wrapper package and dev dependencies:
+
+```bash
+pip install -U pip
+pip install -e .
+pip install -e .[dev]
+```
+
+4. Create a runtime config from the example and set credentials:
+
+```bash
+cp config/dss.toml.example config/dss.toml
+```
+
+Edit `config/dss.toml` and set:
+
+- `dss.host`: your DSS base URL.
+- `dss.api_key`: a project-level API key.
+- `dss.insecure_tls` only if required by your TLS setup.
+
+5. Optional: use environment overrides instead of editing files:
+
+```bash
+export DKU_DSS_HOST=https://your-dss.example
+export DKU_DSS_API_KEY=...
+export DKU_DSS_PROJECT_KEY=DSS_DEV
+```
+
+6. Verify installation and connection:
+
+```bash
+dku-skill ping
+```
+
+7. Install repo-scoped skill files once (if you are in a `_bootstrap`-only scaffold):
+
+```bash
+mkdir -p .agents/skills/dataiku-dss-dev .codex
+cp -R _bootstrap/.agents/skills/dataiku-dss-dev/. .agents/skills/dataiku-dss-dev/
+cp _bootstrap/.codex/config.toml .codex/config.toml
+```
+
+8. (Optional) run local checks:
+
+```bash
+pytest tests/unit
+```

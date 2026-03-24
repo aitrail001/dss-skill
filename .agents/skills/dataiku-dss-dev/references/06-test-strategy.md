@@ -17,6 +17,7 @@
    - webapps via API path first (`GET`/`POST` through `/web-apps-backends/<project>/<webapp>/<route>`, commonly `/query` for agent apps), then optional browser checks
    - agents via API query
    - tools via direct `tool.run(...)`
+   - LLM Mesh smoke via short `agent query` prompts before non-dry-run model/tool updates
    - agent lifecycle (status/wake/shutdown) only in dry-run unless explicitly enabled
 4. Optional browser E2E with Playwright only when UI behavior matters.
 
@@ -26,6 +27,13 @@
 - Keep live DSS tests opt-in and explicit.
 - Prefer scenarios for repeatable remote acceptance checks.
 - Record rollback guidance when remote writes are applied.
+- Keep command output machine-friendly: include `diff`, `changed`, `operation_mode`, and `rollback` for every mutation.
+
+## Recommended local command checks
+
+- `PYTHONPATH=src pytest tests/unit`
+- `PYTHONPATH=src pytest -m integration tests/integration` (requires `DKU_LIVE_DSS=1`)
+- `PYTHONPATH=src pytest -m e2e tests/e2e` (requires explicit `DKU_LIVE_DSS=1` and approved mutation flags)
 
 ## Scenario workflow
 
@@ -42,7 +50,7 @@
 - The skill test strategy is layered:
   - local unit checks for deterministic logic,
   - integration smoke for config/auth and selected DSS APIs,
-  - API-first E2E checks for recipes/scenarios/webapps/agents/tools,
+  - API-first E2E checks for recipes/scenarios/webapps/agents/tools/LLM-mesh,
   - optional browser E2E only when UI is the acceptance surface.
 - Default validation preference is to avoid browser dependency when API contract checks are enough.
 - Integration test execution should honor `DKU_LIVE_DSS` and mutation gating flags.
